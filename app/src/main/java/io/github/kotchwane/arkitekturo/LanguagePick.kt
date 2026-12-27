@@ -23,22 +23,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * The first launch after a fresh install: the question and the two languages, nothing else, French (the original) first
- * (the user, 2026-12-19 and 20). The question is in French unless the phone is in Esperanto ([askInEsperanto]); a tap
- * opens the app in that language. Changed later in À propos, or in Android's "App languages".
- */
+/** The first launch after a fresh install: the four languages, with the original first. */
 @Composable
-fun LanguagePick(askInEsperanto: Boolean, onPick: (eo: Boolean) -> Unit) {
-    val choices = listOf("Français (original)" to false, "Esperanto" to true)
+fun LanguagePick(phoneLanguage: String, onPick: (language: String) -> Unit) {
+    val choices = listOf("Français (original)" to "fr", "Esperanto" to "eo", "English" to "en", "Русский" to "ru")
+    val question = when (phoneLanguage) {
+        "eo" -> "Elektu vian lingvon"
+        "en" -> "Choose your language"
+        "ru" -> "Выберите язык"
+        else -> "Choisissez votre langue"
+    }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 360.dp).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
-            Text(if (askInEsperanto) "Elektu vian lingvon" else "Choisissez votre langue", fontFamily = Garamond,
-                fontSize = 28.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onBackground)
+            Text(question, fontFamily = Garamond, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(32.dp))
-            for ((label, eo) in choices) {
-                OutlinedButton(onClick = { onPick(eo) }, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            for ((label, language) in choices) {
+                OutlinedButton(onClick = { onPick(language) }, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(label, fontFamily = Garamond, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(vertical = 6.dp))
                 }

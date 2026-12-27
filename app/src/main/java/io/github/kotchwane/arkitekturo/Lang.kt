@@ -10,18 +10,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The app's language: French (as written) or Esperanto, asked on the first launch ([LanguagePick]) and changed in
- * À propos or in Android's "App languages" (res/xml/locales_config.xml). In Esperanto, everything is in Esperanto
- * but the names of places and buildings, the figure numbers and the titles of the books he cites: the app's own words
- * (here), and his articles, their titles, captions, openings and the places' sentences, from the translation
- * ([Esperanto], and eo.db read by [Dictionary]).
- *
- * The translations are in assets/eo.tsv, one line per French text: the French exactly as the code or the data
- * writes it, a tab, its Esperanto. A text missing there shows in French ([missing] lists them, for the tests).
+ * The app's language, asked on the first launch and changed in Settings or Android's "App languages".
+ * French is the original. Esperanto has the complete article translations; English and Russian have translated
+ * interfaces, titles and short, attributed article presentations. Missing interface texts fall back to French.
  */
 object Lang {
-    var eo by mutableStateOf(false)
+    val supported = listOf("fr", "eo", "en", "ru")
+    var code by mutableStateOf("fr")
         private set
+    val eo: Boolean get() = code == "eo"
     private var table: Map<String, String> = emptyMap()
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
@@ -32,35 +29,45 @@ object Lang {
     fun load(context: Context) {
         val p = prefs(context)
         val system = systemChoice(context)
+        val saved = p.getString("language", null)?.takeIf { it in supported }
+            ?: if (p.getBoolean("eo", false)) "eo" else "fr"
+        val hasChoice = p.contains("language") || p.contains("eo")
         when {
-            system != null -> p.edit().putBoolean("eo", system).apply()  // chosen in Android's "App languages"
-            !p.contains("eo") && freshInstall(context) -> asking = true
-            // an update from a version that didn't ask: French, as before
-            !p.contains("eo") -> p.edit().putBoolean("eo", false).apply()
+            system != null -> saveChoice(context, system)
+            !hasChoice && freshInstall(context) -> asking = true
+            !hasChoice -> saveChoice(context, "fr")
         }
-        eo = system ?: p.getBoolean("eo", false)
-        if (table.isEmpty()) table = read(context)
+        code = system ?: saved
+        table = read(context, code)
+        LocalizedContent.load(context)
     }
 
-    fun setEo(context: Context, on: Boolean) {
-        if (table.isEmpty()) table = read(context)
-        eo = on; asking = false
-        prefs(context).edit().putBoolean("eo", on).apply()
-        // the same choice in Android's "App languages" (13 and later), so the two agree
+    fun setLanguage(context: Context, language: String) {
+        if (language !in supported) return
+        table = read(context, language)
+        LocalizedContent.load(context)
+        code = language
+        asking = false
+        saveChoice(context, language)
         if (Build.VERSION.SDK_INT >= 33) context.getSystemService(LocaleManager::class.java)?.applicationLocales =
-            LocaleList.forLanguageTags(if (on) "eo" else "fr")
+            LocaleList.forLanguageTags(language)
+    }
+
+    fun setEo(context: Context, on: Boolean) = setLanguage(context, if (on) "eo" else "fr")
+
+    private fun saveChoice(context: Context, language: String) {
+        prefs(context).edit().putString("language", language).putBoolean("eo", language == "eo").apply()
     }
 
     /** Android's "App languages" changed while the app ran (the activity takes locale changes itself). */
     fun syncSystem(context: Context) {
-        systemChoice(context)?.let { if (it != eo || asking) setEo(context, it) }
+        systemChoice(context)?.let { if (it != code || asking) setLanguage(context, it) }
     }
 
-    /** The language chosen for the app in Android's settings (13 and later): true for Esperanto, null when none. */
-    private fun systemChoice(context: Context): Boolean? {
+    private fun systemChoice(context: Context): String? {
         if (Build.VERSION.SDK_INT < 33) return null
         val locales = context.getSystemService(LocaleManager::class.java)?.applicationLocales ?: return null
-        return when (if (locales.isEmpty) null else locales[0].language) { "eo" -> true; "fr" -> false; else -> null }
+        return (if (locales.isEmpty) null else locales[0].language)?.takeIf { it in supported }
     }
 
     private fun freshInstall(context: Context): Boolean = runCatching {
@@ -71,19 +78,19 @@ object Lang {
     /** The phone's own language (not the app's). */
     fun phoneLanguage(): String = Resources.getSystem().configuration.locales[0].language
 
-    /** The Esperanto of [fr], or null: for the 3D page, which asks for its own words. */
-    fun esperanto(fr: String): String? = table[fr]
+    /** The current translation of [fr], for the 3D page, which asks for its own words. */
+    fun translation(fr: String): String? = if (code == "fr") null else table[fr] ?: LocalizedContent.term(code, fr)
 
-    /** French texts asked for in Esperanto and not in the table (since the start). */
+    /** French texts asked for in another language and not in the tables (since the start). */
     val missing = mutableSetOf<String>()
 
     fun tr(fr: String): String {
-        if (!eo) return fr
-        return table[fr] ?: fr.also { if (fr.isNotBlank()) missing.add(fr) }
+        if (code == "fr") return fr
+        return table[fr] ?: LocalizedContent.term(code, fr) ?: fr.also { if (fr.isNotBlank()) missing.add(fr) }
     }
 
-    private fun read(context: Context): Map<String, String> = runCatching {
-        context.assets.open("eo.tsv").bufferedReader().useLines { lines ->
+    private fun read(context: Context, language: String): Map<String, String> = runCatching {
+        context.assets.open("$language.tsv").bufferedReader().useLines { lines ->
             lines.filter { it.isNotBlank() && !it.startsWith("#") }.mapNotNull { l ->
                 val tab = l.indexOf('\t'); if (tab < 0) null else l.substring(0, tab) to l.substring(tab + 1).replace("\\n", "\n")
             }.toMap()
@@ -100,6 +107,5 @@ fun tr(fr: String, vararg args: Any): String = Lang.tr(fr).format(*args)
 /** "1 dessin" / "%d dessins", in the chosen language: [one] for 1, [many] (with %d) otherwise. */
 fun count(n: Int, one: String, many: String): String = if (n == 1) tr(one) else tr(many, n)
 
-/** The language of the first launch's question: Esperanto only on a phone set to Esperanto, French otherwise (the
- *  user, 2026-12-20). Stock Android doesn't offer Esperanto as the phone's language; some other systems do. */
+/** Kept for the existing phone-language test and first-launch wording. */
 fun askInEsperanto(phoneLanguage: String): Boolean = phoneLanguage == "eo"
